@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi biblioteca</title>
+<meta name="theme-color" content="#8b3a2a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Biblioteca">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <h1>Mi biblioteca</h1>
+    <button class="icon-btn" id="btnMenu" aria-label="Opciones">⋯</button>
+  </div>
+  <div class="search">
+    <input id="q" type="search" placeholder="Buscar título, autor, ISBN…" autocomplete="off">
+  </div>
+  <div class="filters">
+    <select id="fStatus" aria-label="Estado">
+      <option value="">Todos</option>
+      <option value="pendiente">Pendientes</option>
+      <option value="leyendo">Leyendo</option>
+      <option value="leido">Leídos</option>
+      <option value="prestado">Prestados</option>
+    </select>
+    <select id="fLoc" aria-label="Ubicación"><option value="">Cualquier sitio</option></select>
+    <select id="fSort" aria-label="Ordenar">
+      <option value="added">Recientes</option>
+      <option value="title">Título</option>
+      <option value="author">Autor</option>
+      <option value="year">Año</option>
+    </select>
+  </div>
+</header>
+
+<main>
+  <p id="count" class="count"></p>
+  <ul id="list" class="list"></ul>
+  <div id="empty" class="empty" hidden>
+    <p class="big">📚</p>
+    <p>Aún no hay libros.</p>
+    <p>Pulsa <b>+</b> para escanear el código de barras de un libro o añadirlo a mano.</p>
+  </div>
+</main>
+
+<button class="fab" id="btnAdd" aria-label="Añadir libro">+</button>
+
+<!-- Hoja: añadir -->
+<dialog id="dlgAdd" class="sheet">
+  <h2>Añadir libro</h2>
+  <button class="big-btn" id="btnScan">📷 Escanear código de barras</button>
+  <form id="isbnForm" class="isbn-row">
+    <input id="isbnInput" inputmode="numeric" placeholder="o escribe el ISBN" autocomplete="off">
+    <button type="submit" class="btn">Buscar</button>
+  </form>
+  <p id="isbnMsg" class="msg"></p>
+  <button class="btn ghost wide" id="btnManual">Añadir a mano</button>
+  <button class="btn ghost wide" data-close>Cancelar</button>
+</dialog>
+
+<!-- Escáner -->
+<dialog id="dlgScan" class="scanner">
+  <video id="video" playsinline muted></video>
+  <div class="scan-frame"></div>
+  <p class="scan-hint" id="scanHint">Apunta al código de barras de la contraportada</p>
+  <button class="btn scan-close" id="btnScanClose">Cerrar</button>
+</dialog>
+
+<!-- Formulario -->
+<dialog id="dlgEdit" class="sheet full">
+  <form id="editForm">
+    <div class="sheet-head">
+      <button type="button" class="btn ghost" data-close>Cancelar</button>
+      <h2 id="editTitle">Libro</h2>
+      <button type="submit" class="btn">Guardar</button>
+    </div>
+    <div class="cover-edit">
+      <img id="coverPreview" alt="">
+      <div class="cover-actions">
+        <label class="btn ghost small">Foto de portada<input type="file" accept="image/*" id="coverFile" hidden></label>
+        <button type="button" class="btn ghost small" id="coverClear">Quitar</button>
+      </div>
+    </div>
+    <label>Título*<input name="title" required></label>
+    <label>Autor(es)<input name="authors" placeholder="Separados por comas"></label>
+    <div class="two">
+      <label>ISBN<input name="isbn" inputmode="numeric"></label>
+      <label>Año<input name="year" inputmode="numeric"></label>
+    </div>
+    <div class="two">
+      <label>Editorial<input name="publisher"></label>
+      <label>Páginas<input name="pages" inputmode="numeric"></label>
+    </div>
+    <div class="two">
+      <label>Ubicación<input name="location" list="locList" placeholder="Salón, estante 2…"></label>
+      <label>Género<input name="genre" list="genreList"></label>
+    </div>
+    <datalist id="locList"></datalist>
+    <datalist id="genreList"></datalist>
+    <label>Estado
+      <select name="status">
+        <option value="pendiente">Pendiente de leer</option>
+        <option value="leyendo">Leyendo</option>
+        <option value="leido">Leído</option>
+      </select>
+    </label>
+    <div class="two">
+      <label>Prestado a<input name="lentTo" placeholder="Nadie"></label>
+      <label>Valoración
+        <select name="rating">
+          <option value="0">—</option><option value="1">★</option><option value="2">★★</option>
+          <option value="3">★★★</option><option value="4">★★★★</option><option value="5">★★★★★</option>
+        </select>
+      </label>
+    </div>
+    <label>Notas<textarea name="notes" rows="3"></textarea></label>
+    <button type="button" class="btn danger wide" id="btnDelete">Eliminar libro</button>
+  </form>
+</dialog>
+
+<!-- Menú -->
+<dialog id="dlgMenu" class="sheet">
+  <h2>Opciones</h2>
+  <p class="msg" id="stats"></p>
+  <button class="btn wide" id="btnExport">⬇️ Exportar copia (JSON)</button>
+  <label class="btn ghost wide">⬆️ Importar copia<input type="file" accept=".json,application/json" id="importFile" hidden></label>
+  <button class="btn ghost wide" id="btnCsv">Exportar a CSV (Excel)</button>
+  <p class="msg small" id="lastBackup"></p>
+  <button class="btn ghost wide" data-close>Cerrar</button>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+<script src="vendor/zxing.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
