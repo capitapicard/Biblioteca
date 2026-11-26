@@ -90,3 +90,7 @@ label input,label select,label textarea{padding:10px 12px; border:1px solid var(
 .crop-buttons{display:flex; gap:10px; justify-content:center; padding:12px 16px calc(var(--sab) + 18px)}
 .crop-buttons .btn{flex:1; max-width:160px}
 .cropper .btn.ghost{background:#2a2a2a; color:#fff; border-color:#444}
+#dlgAdd .notfound{display:none}
+#dlgAdd.nf-mode > :not(.notfound){display:none}
+#dlgAdd.nf-mode .notfound{display:flex; flex-direction:column; gap:10px; text-align:center}
+.notfound h2{margin:0} .nf-icon{font-size:40px; margin:0}

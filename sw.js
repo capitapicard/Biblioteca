@@ -1,4 +1,4 @@
-const VERSION = 'biblioteca-v4';
+const VERSION = 'biblioteca-v5';
 const CORE = ['./', './index.html', './styles.css', './app.js', './vendor/zxing.min.js',
   './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
 const COVERS = 'biblioteca-portadas';

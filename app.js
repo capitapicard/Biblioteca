@@ -297,12 +297,13 @@ async function lookupIsbn(raw) {
   if (!validIsbn13(isbn)) { $('#isbnMsg').textContent = 'Ese número no parece un ISBN válido (13 cifras, empieza por 978 o 979).'; return; }
   const dup = books.find(b => cleanIsbn(b.isbn) === isbn);
   if (dup) { toast('Ya tienes este libro'); openEdit(dup, false); return; }
-  if (!navigator.onLine) { $('#isbnMsg').textContent = 'Sin conexión: lo añadimos a mano con el ISBN.'; openEdit({ isbn }, true); return; }
+  hideNotFound();
+  if (!navigator.onLine) { showNotFound(isbn, true); return; }
   $('#isbnMsg').textContent = 'Buscando…';
   const results = await Promise.allSettled([fromGoogle(isbn), fromOpenLibrary(isbn)]);
   const [g, o] = results.map(r => (r.status === 'fulfilled' ? r.value : null));
   $('#isbnMsg').textContent = '';
-  if (!g && !o) { toast('No lo he encontrado. Rellena los datos a mano.', 3500); openEdit({ isbn }, true); return; }
+  if (!g && !o) { showNotFound(isbn, results.every(r => r.status === 'rejected')); return; }
   // Combina: Google suele tener mejores datos de libros en español; Open Library completa huecos.
   const m = { ...(o || {}) };
   for (const [k, v] of Object.entries(g || {})) if (v) m[k] = v;
@@ -310,6 +311,26 @@ async function lookupIsbn(raw) {
   if (!m.cover) m.cover = `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`;
   openEdit({ ...m, isbn }, true);
 }
+
+// Cuando no se encuentra el libro: preguntamos si añadirlo a mano o seguir escaneando.
+let nfIsbn = '';
+function showNotFound(isbn, failed) {
+  nfIsbn = isbn;
+  $('#nfTitle').textContent = failed ? 'No he podido buscar este libro' : 'No he encontrado este libro';
+  $('#nfText').textContent = failed
+    ? `No hay conexión o el servicio no responde. ISBN ${isbn}.`
+    : `El ISBN ${isbn} no aparece en Google Books ni en Open Library.`;
+  $('#nfScan').textContent = scanFlow ? '📷 Seguir escaneando' : '📷 Escanear otro';
+  $('#dlgAdd').classList.add('nf-mode');
+  if (!$('#dlgAdd').open) $('#dlgAdd').showModal();
+  if (navigator.vibrate) navigator.vibrate([60, 80, 60]);
+}
+function hideNotFound() { $('#dlgAdd').classList.remove('nf-mode'); }
+$('#nfManual').addEventListener('click', () => { hideNotFound(); openEdit({ isbn: nfIsbn }, true); });
+let skipCode = { c: '', until: 0 };
+$('#nfScan').addEventListener('click', () => { skipCode = { c: nfIsbn, until: Date.now() + 6000 }; hideNotFound(); startScan(); });
+$('#nfBack').addEventListener('click', () => { hideNotFound(); $('#isbnInput').value = ''; });
+$('#dlgAdd').addEventListener('close', hideNotFound);
 
 $('#isbnForm').addEventListener('submit', e => { e.preventDefault(); lookupIsbn($('#isbnInput').value); });
 
@@ -364,6 +385,8 @@ function acceptCode(code) {
     $('#scanHint').textContent = 'Ese código no es un ISBN. Busca el que empieza por 978 o 979.';
     return false;
   }
+  // Tras «Seguir escaneando» la cámara aún apunta al libro no encontrado: lo ignoramos unos segundos.
+  if (skipCode.c === c && Date.now() < skipCode.until) return false;
   // Si ya lo tienes, lo avisamos y seguimos escaneando (útil al pasar una estantería entera).
   const dup = books.find(b => cleanIsbn(b.isbn) === c);
   if (dup && $('#dlgScan').open) {
