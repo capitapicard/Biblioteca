@@ -120,6 +120,9 @@ function openEdit(book, isNew) {
   setCover(book.cover || '');
   $('#editTitle').textContent = isNew ? 'Nuevo libro' : 'Editar libro';
   $('#btnDelete').hidden = isNew;
+  $('#btnSaveScan').hidden = !scanFlow;
+  // Escaneando una estantería: proponemos la misma ubicación que el libro anterior.
+  if (isNew && scanFlow && !book.location) f.elements.location.value = localStorage.getItem('lastLoc') || '';
   closeAll();
   $('#dlgEdit').showModal();
   $('#dlgEdit').scrollTop = 0;
@@ -134,15 +137,18 @@ $('#editForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, d = Object.fromEntries(new FormData(f));
   for (const k in d) d[k] = d[k].trim();
+  if (!d.title) { f.elements.title.focus(); return; }
   d.isbn = cleanIsbn(d.isbn);
   const book = { ...(editing || { id: uid(), addedAt: Date.now() }), ...d, cover: coverData, updatedAt: Date.now() };
   if (!editing && book.isbn && books.some(b => b.isbn === book.isbn) && !confirm('Ya tienes un libro con este ISBN. ¿Añadirlo igualmente?')) return;
   await DB.put(book);
   const i = books.findIndex(b => b.id === book.id);
   if (i >= 0) books[i] = book; else books.push(book);
-  $('#dlgEdit').close();
+  const again = scanFlow && e.submitter && e.submitter.id === 'btnSaveScan';
+  if (scanFlow) localStorage.setItem('lastLoc', book.location || '');
   render();
-  toast(editing ? 'Cambios guardados' : 'Libro añadido ✓');
+  toast(editing ? 'Cambios guardados' : (again ? `Añadido: ${book.title}` : 'Libro añadido ✓'));
+  if (again) startScan(); else $('#dlgEdit').close();
 });
 
 $('#btnDelete').addEventListener('click', async () => {
@@ -160,6 +166,8 @@ $('#coverFile').addEventListener('change', async e => {
   try { setCover(await shrinkImage(file, 400)); } catch { toast('No se pudo leer la imagen'); }
 });
 $('#coverClear').addEventListener('click', () => setCover(''));
+// Si la portada encontrada no existe, la quitamos para no guardar un enlace roto.
+$('#coverPreview').addEventListener('error', () => { if (!coverData.startsWith('data:')) setCover(''); });
 
 function shrinkImage(file, maxSide) {
   return new Promise((res, rej) => {
@@ -275,7 +283,16 @@ function acceptCode(code) {
     $('#scanHint').textContent = 'Ese código no es un ISBN. Busca el que empieza por 978 o 979.';
     return false;
   }
+  // Si ya lo tienes, lo avisamos y seguimos escaneando (útil al pasar una estantería entera).
+  const dup = books.find(b => cleanIsbn(b.isbn) === c);
+  if (dup && $('#dlgScan').open) {
+    if (acceptCode.lastDup !== c && navigator.vibrate) navigator.vibrate([40, 60, 40]);
+    acceptCode.lastDup = c;
+    $('#scanHint').textContent = `✓ Ya lo tienes: «${dup.title}». Escanea el siguiente.`;
+    return false;
+  }
   if (navigator.vibrate) navigator.vibrate(80);
+  scanFlow = true;
   stopScan();
   if (!$('#dlgAdd').open) $('#dlgAdd').showModal();
   $('#isbnInput').value = c;
@@ -284,6 +301,13 @@ function acceptCode(code) {
 }
 
 let scanStop = null;
+let camStream = null;   // la cámara sigue encendida mientras se escanean varios libros seguidos
+let scanFlow = false;   // true si el libro actual viene del escáner
+function releaseCamera() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null;
+  $('#video').srcObject = null;
+}
 async function startScan() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#photoFile').click(); return; }
   closeAll();
@@ -291,12 +315,19 @@ async function startScan() {
   const hint = $('#scanHint');
   hint.textContent = 'Pon el código de barras dentro del recuadro, a un palmo del móvil';
   const video = $('#video');
-  let stream, alive = true, timer;
-  scanStop = () => { alive = false; clearTimeout(timer); if (stream) stream.getTracks().forEach(t => t.stop()); video.srcObject = null; };
+  let alive = true, timer;
+  scanStop = () => { alive = false; clearTimeout(timer); };
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    const live = camStream && camStream.getVideoTracks().some(t => t.readyState === 'live');
+    if (live) {
+      if (video.srcObject !== camStream) video.srcObject = camStream;
+      await video.play();
+    } else {
+    releaseCamera();
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     if (!alive) { stream.getTracks().forEach(t => t.stop()); return; }
+    camStream = stream;
     video.srcObject = stream;
     await video.play();
     // Enfoque continuo y algo de zoom: en los iPhone Pro la cámara no enfoca de cerca,
@@ -307,8 +338,9 @@ async function startScan() {
     if (caps.focusMode && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
     if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(2, caps.zoom.max);
     if (Object.keys(adv).length) track.applyConstraints({ advanced: [adv] }).catch(() => {});
+    }
   } catch (err) {
-    stopScan();
+    stopScan(true);
     if (err && err.name === 'NotAllowedError') toast('Sin permiso para la cámara. Actívalo en Ajustes › Safari › Cámara, o usa «Hacer foto».', 5000);
     else toast('No se pudo abrir la cámara. Prueba «Hacer foto» o escribe el ISBN.', 4000);
     $('#dlgAdd').showModal();
@@ -343,10 +375,18 @@ async function startScan() {
   delete hint.dataset.slow;
   tick();
 }
-function stopScan() {
+function stopScan(release = false) {
   if (scanStop) { try { scanStop(); } catch {} scanStop = null; }
+  if (release) releaseCamera();
   if ($('#dlgScan').open) $('#dlgScan').close();
 }
+// Al salir del flujo de escaneo (cerrar el formulario o la hoja de añadir), apagamos la cámara.
+for (const id of ['#dlgEdit', '#dlgAdd']) $(id).addEventListener('close', () => {
+  if (!$('#dlgScan').open && !$('#dlgEdit').open && !$('#dlgAdd').open) { releaseCamera(); scanFlow = false; }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if ($('#dlgScan').open) { stopScan(true); $('#dlgAdd').showModal(); } else releaseCamera(); }
+});
 
 // Leer el código desde una foto: la cámara de fotos enfoca y tiene mucha más resolución.
 async function decodePhoto(file) {
@@ -383,9 +423,9 @@ $('#photoFile').addEventListener('change', async e => {
 });
 
 $('#btnScan').addEventListener('click', startScan);
-$('#btnScanClose').addEventListener('click', () => { stopScan(); $('#dlgAdd').showModal(); });
+$('#btnScanClose').addEventListener('click', () => { stopScan(true); $('#dlgAdd').showModal(); });
 $('#btnScanPhoto').addEventListener('click', () => $('#photoFile').click());
-$('#dlgScan').addEventListener('cancel', () => stopScan());
+$('#dlgScan').addEventListener('cancel', () => stopScan(true));
 
 /* ---------- Copia de seguridad ---------- */
 async function shareOrDownload(text, name, type) {
@@ -449,8 +489,8 @@ document.addEventListener('click', e => {
   if (e.target.matches('[data-close]')) e.target.closest('dialog').close();
   if (e.target.tagName === 'DIALOG' && e.target.classList.contains('sheet') && !e.target.classList.contains('full')) e.target.close();
 });
-$('#btnAdd').addEventListener('click', () => { $('#isbnInput').value = ''; $('#isbnMsg').textContent = ''; $('#dlgAdd').showModal(); });
-$('#btnManual').addEventListener('click', () => openEdit({ isbn: cleanIsbn($('#isbnInput').value) }, true));
+$('#btnAdd').addEventListener('click', () => { scanFlow = false; releaseCamera(); $('#isbnInput').value = ''; $('#isbnMsg').textContent = ''; $('#dlgAdd').showModal(); });
+$('#btnManual').addEventListener('click', () => (scanFlow = false, openEdit({ isbn: cleanIsbn($('#isbnInput').value) }, true)));
 $('#btnMenu').addEventListener('click', () => { updateMenu(); $('#dlgMenu').showModal(); });
 $('#list').addEventListener('click', e => {
   const li = e.target.closest('.book'); if (!li) return;

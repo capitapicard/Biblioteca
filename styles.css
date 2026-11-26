@@ -68,3 +68,6 @@ label input,label select,label textarea{padding:10px 12px; border:1px solid var(
 .scan-buttons .btn{background:#fff; color:#000}
 .toast{position:fixed; left:50%; bottom:calc(var(--sab) + 96px); transform:translateX(-50%); background:var(--ink); color:var(--bg);
   padding:10px 16px; border-radius:12px; font-size:15px; z-index:100; max-width:90%; text-align:center}
+.save-scan{position:sticky; bottom:calc(var(--sab) + 4px); padding:16px; font-size:17px; box-shadow:0 4px 14px rgba(0,0,0,.25); z-index:2}
+.save-scan[hidden]{display:none}
+[hidden]{display:none !important}
