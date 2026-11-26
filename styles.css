@@ -71,3 +71,22 @@ label input,label select,label textarea{padding:10px 12px; border:1px solid var(
 .save-scan{position:sticky; bottom:calc(var(--sab) + 4px); padding:16px; font-size:17px; box-shadow:0 4px 14px rgba(0,0,0,.25); z-index:2}
 .save-scan[hidden]{display:none}
 [hidden]{display:none !important}
+.cropper{position:fixed; inset:0; width:100%; height:100%; margin:0; background:#111; color:#fff}
+.cropper[open]{display:flex; flex-direction:column}
+.crop-hint{text-align:center; margin:calc(var(--sat) + 14px) 16px 8px; font-size:15px; opacity:.85}
+.crop-stage{flex:1; position:relative; display:flex; align-items:center; justify-content:center; overflow:hidden; touch-action:none; padding:16px}
+.crop-wrap{position:relative; line-height:0}
+.crop-wrap img{display:block; user-select:none; -webkit-user-select:none; pointer-events:none}
+.crop-box{position:absolute; border:2px solid #fff; box-shadow:0 0 0 9999px rgba(0,0,0,.55); touch-action:none; cursor:move}
+.crop-box::before,.crop-box::after{content:""; position:absolute; border:1px solid rgba(255,255,255,.35); pointer-events:none}
+.crop-box::before{left:33.3%; right:33.3%; top:0; bottom:0; border-top:0; border-bottom:0}
+.crop-box::after{top:33.3%; bottom:33.3%; left:0; right:0; border-left:0; border-right:0}
+.crop-box .h{position:absolute; width:34px; height:34px; z-index:1}
+.crop-box .h::after{content:""; position:absolute; width:18px; height:18px; border:4px solid #fff}
+.h[data-h=nw]{left:-17px; top:-17px} .h[data-h=nw]::after{left:13px; top:13px; border-right:0; border-bottom:0}
+.h[data-h=ne]{right:-17px; top:-17px} .h[data-h=ne]::after{right:13px; top:13px; border-left:0; border-bottom:0}
+.h[data-h=sw]{left:-17px; bottom:-17px} .h[data-h=sw]::after{left:13px; bottom:13px; border-right:0; border-top:0}
+.h[data-h=se]{right:-17px; bottom:-17px} .h[data-h=se]::after{right:13px; bottom:13px; border-left:0; border-top:0}
+.crop-buttons{display:flex; gap:10px; justify-content:center; padding:12px 16px calc(var(--sab) + 18px)}
+.crop-buttons .btn{flex:1; max-width:160px}
+.cropper .btn.ghost{background:#2a2a2a; color:#fff; border-color:#444}

@@ -163,11 +163,92 @@ $('#btnDelete').addEventListener('click', async () => {
 $('#coverFile').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
-  try { setCover(await shrinkImage(file, 400)); } catch { toast('No se pudo leer la imagen'); }
+  try { openCrop(await shrinkImage(file, 1600)); } catch { toast('No se pudo leer la imagen'); }
 });
 $('#coverClear').addEventListener('click', () => setCover(''));
 // Si la portada encontrada no existe, la quitamos para no guardar un enlace roto.
 $('#coverPreview').addEventListener('error', () => { if (!coverData.startsWith('data:')) setCover(''); });
+
+/* ---------- Recorte de portada ---------- */
+const crop = { src: '', box: null, w: 0, h: 0 };
+function loadImg(src) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+}
+async function openCrop(src) {
+  crop.src = src;
+  $('#dlgCrop').showModal();
+  await layoutCrop();
+}
+async function layoutCrop() {
+  const img = $('#cropImg');
+  const el = await loadImg(crop.src);
+  img.src = crop.src;
+  const st = $('#cropStage').getBoundingClientRect();
+  const k = Math.min((st.width - 32) / el.naturalWidth, (st.height - 32) / el.naturalHeight);
+  crop.w = Math.round(el.naturalWidth * k); crop.h = Math.round(el.naturalHeight * k);
+  img.style.width = crop.w + 'px'; img.style.height = crop.h + 'px';
+  // Recuadro inicial: casi toda la imagen, con un pequeño margen.
+  const m = 0.06;
+  crop.box = { x: crop.w * m, y: crop.h * m, w: crop.w * (1 - 2 * m), h: crop.h * (1 - 2 * m) };
+  drawCropBox();
+}
+function drawCropBox() {
+  const b = crop.box, el = $('#cropBox');
+  el.style.left = b.x + 'px'; el.style.top = b.y + 'px'; el.style.width = b.w + 'px'; el.style.height = b.h + 'px';
+}
+(() => {
+  const MIN = 40;
+  let drag = null;
+  $('#cropBox').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    drag = { h: e.target.dataset.h || 'move', x: e.clientX, y: e.clientY, b: { ...crop.box } };
+    $('#cropBox').setPointerCapture(e.pointerId);
+  });
+  $('#cropBox').addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y, o = drag.b;
+    let { x, y, w, h } = o;
+    if (drag.h === 'move') {
+      x = Math.max(0, Math.min(crop.w - w, o.x + dx));
+      y = Math.max(0, Math.min(crop.h - h, o.y + dy));
+    } else {
+      let x2 = o.x + o.w, y2 = o.y + o.h;
+      if (drag.h.includes('w')) x = Math.max(0, Math.min(x2 - MIN, o.x + dx));
+      if (drag.h.includes('e')) x2 = Math.min(crop.w, Math.max(x + MIN, x2 + dx));
+      if (drag.h.includes('n')) y = Math.max(0, Math.min(y2 - MIN, o.y + dy));
+      if (drag.h.includes('s')) y2 = Math.min(crop.h, Math.max(y + MIN, y2 + dy));
+      w = x2 - x; h = y2 - y;
+    }
+    crop.box = { x, y, w, h };
+    drawCropBox();
+  });
+  const end = () => { drag = null; };
+  $('#cropBox').addEventListener('pointerup', end);
+  $('#cropBox').addEventListener('pointercancel', end);
+})();
+// Tocar la portada (si es una foto tuya) permite recortarla otra vez.
+$('#coverPreview').addEventListener('click', () => { if (coverData.startsWith('data:')) openCrop(coverData); });
+$('#cropCancel').addEventListener('click', () => $('#dlgCrop').close());
+$('#cropRotate').addEventListener('click', async () => {
+  const el = await loadImg(crop.src);
+  const c = document.createElement('canvas');
+  c.width = el.naturalHeight; c.height = el.naturalWidth;
+  const g = c.getContext('2d');
+  g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(el, 0, 0);
+  crop.src = c.toDataURL('image/jpeg', 0.92);
+  await layoutCrop();
+});
+$('#cropOk').addEventListener('click', async () => {
+  const el = await loadImg(crop.src);
+  const k = el.naturalWidth / crop.w, b = crop.box;
+  const sx = b.x * k, sy = b.y * k, sw = b.w * k, sh = b.h * k;
+  const out = Math.min(1, 500 / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * out); c.height = Math.round(sh * out);
+  c.getContext('2d').drawImage(el, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  setCover(c.toDataURL('image/jpeg', 0.82));
+  $('#dlgCrop').close();
+});
 
 function shrinkImage(file, maxSide) {
   return new Promise((res, rej) => {

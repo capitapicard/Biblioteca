@@ -131,6 +131,25 @@
   </form>
 </dialog>
 
+<!-- Recorte de portada -->
+<dialog id="dlgCrop" class="cropper">
+  <p class="crop-hint">Arrastra las esquinas para recortar la portada</p>
+  <div class="crop-stage" id="cropStage">
+    <div class="crop-wrap" id="cropWrap">
+      <img id="cropImg" alt="">
+      <div class="crop-box" id="cropBox">
+        <span class="h" data-h="nw"></span><span class="h" data-h="ne"></span>
+        <span class="h" data-h="sw"></span><span class="h" data-h="se"></span>
+      </div>
+    </div>
+  </div>
+  <div class="crop-buttons">
+    <button class="btn ghost" id="cropCancel">Cancelar</button>
+    <button class="btn ghost" id="cropRotate" aria-label="Girar">↻ Girar</button>
+    <button class="btn" id="cropOk">Usar</button>
+  </div>
+</dialog>
+
 <!-- Menú -->
 <dialog id="dlgMenu" class="sheet">
   <h2>Opciones</h2>
