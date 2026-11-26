@@ -57,6 +57,7 @@
 <dialog id="dlgAdd" class="sheet">
   <h2>Añadir libro</h2>
   <button class="big-btn" id="btnScan">📷 Escanear código de barras</button>
+  <label class="btn ghost wide">📸 Hacer foto del código<input type="file" accept="image/*" capture="environment" id="photoFile" hidden></label>
   <form id="isbnForm" class="isbn-row">
     <input id="isbnInput" inputmode="numeric" placeholder="o escribe el ISBN" autocomplete="off">
     <button type="submit" class="btn">Buscar</button>
@@ -71,7 +72,10 @@
   <video id="video" playsinline muted></video>
   <div class="scan-frame"></div>
   <p class="scan-hint" id="scanHint">Apunta al código de barras de la contraportada</p>
-  <button class="btn scan-close" id="btnScanClose">Cerrar</button>
+  <div class="scan-buttons">
+    <button class="btn" id="btnScanPhoto">📸 Hacer foto</button>
+    <button class="btn" id="btnScanClose">Cerrar</button>
+  </div>
 </dialog>
 
 <!-- Formulario -->

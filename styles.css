@@ -62,8 +62,9 @@ label input,label select,label textarea{padding:10px 12px; border:1px solid var(
 .scanner{position:fixed; inset:0; width:100%; height:100%; margin:0; background:#000}
 .scanner[open]{display:block}
 .scanner video{width:100%; height:100%; object-fit:cover}
-.scan-frame{position:absolute; left:10%; right:10%; top:38%; height:22%; border:3px solid rgba(255,255,255,.85); border-radius:14px; box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
+.scan-frame{position:absolute; left:8%; right:8%; top:40%; height:20%; border:3px solid rgba(255,255,255,.85); border-radius:14px; box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
 .scan-hint{position:absolute; left:0; right:0; top:calc(var(--sat) + 30px); text-align:center; color:#fff; padding:0 20px; font-size:16px}
-.scan-close{position:absolute; left:50%; transform:translateX(-50%); bottom:calc(var(--sab) + 30px); background:#fff; color:#000}
+.scan-buttons{position:absolute; left:0; right:0; bottom:calc(var(--sab) + 30px); display:flex; gap:12px; justify-content:center}
+.scan-buttons .btn{background:#fff; color:#000}
 .toast{position:fixed; left:50%; bottom:calc(var(--sab) + 96px); transform:translateX(-50%); background:var(--ink); color:var(--bg);
   padding:10px 16px; border-radius:12px; font-size:15px; z-index:100; max-width:90%; text-align:center}

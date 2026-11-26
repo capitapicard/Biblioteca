@@ -225,61 +225,166 @@ async function lookupIsbn(raw) {
 $('#isbnForm').addEventListener('submit', e => { e.preventDefault(); lookupIsbn($('#isbnInput').value); });
 
 /* ---------- Escáner de códigos de barras ---------- */
+// Decodificamos nosotros cada fotograma con ZXing: recortamos la zona del recuadro,
+// probamos dos binarizadores y alternamos con el fotograma entero. Así funciona mucho
+// mejor en Safari (iPhone), que no tiene BarcodeDetector.
+const zx = (() => {
+  let reader = null;
+  const init = () => {
+    if (reader || !window.ZXing) return reader;
+    const hints = new Map();
+    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]);
+    hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+    reader = new ZXing.MultiFormatReader();
+    reader.setHints(hints);
+    return reader;
+  };
+  return canvas => {
+    const r = init(); if (!r) return null;
+    const src = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+    for (const Bin of [ZXing.HybridBinarizer, ZXing.GlobalHistogramBinarizer]) {
+      try { return r.decodeWithState(new ZXing.BinaryBitmap(new Bin(src))).getText(); } catch { r.reset(); }
+    }
+    return null;
+  };
+})();
+const nativeDetector = (async () => {
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13'))
+      return new BarcodeDetector({ formats: ['ean_13'] });
+  } catch {}
+  return null;
+})();
+
+// Dibuja una zona de una imagen/vídeo en un canvas, limitando el tamaño. rot=true gira 90°.
+function grab(src, sw, sh, crop, maxW, rot = false) {
+  const [cx, cy, cw, ch] = crop || [0, 0, sw, sh];
+  const k = Math.min(1, maxW / cw);
+  const w = Math.round(cw * k), h = Math.round(ch * k);
+  const c = document.createElement('canvas');
+  c.width = rot ? h : w; c.height = rot ? w : h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (rot) { g.translate(h, 0); g.rotate(Math.PI / 2); }
+  g.drawImage(src, cx, cy, cw, ch, 0, 0, w, h);
+  return c;
+}
+
+function acceptCode(code) {
+  const c = cleanIsbn(code);
+  if (!/^97[89]\d{10}$/.test(c) || !validIsbn13(c)) {
+    $('#scanHint').textContent = 'Ese código no es un ISBN. Busca el que empieza por 978 o 979.';
+    return false;
+  }
+  if (navigator.vibrate) navigator.vibrate(80);
+  stopScan();
+  if (!$('#dlgAdd').open) $('#dlgAdd').showModal();
+  $('#isbnInput').value = c;
+  lookupIsbn(c);
+  return true;
+}
+
 let scanStop = null;
 async function startScan() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    toast('Este navegador no permite usar la cámara. Escribe el ISBN.', 3500); return;
-  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#photoFile').click(); return; }
   closeAll();
   $('#dlgScan').showModal();
-  $('#scanHint').textContent = 'Apunta al código de barras de la contraportada';
+  const hint = $('#scanHint');
+  hint.textContent = 'Pon el código de barras dentro del recuadro, a un palmo del móvil';
   const video = $('#video');
-  const done = code => {
-    const c = cleanIsbn(code);
-    if (!/^97[89]\d{10}$/.test(c) || !validIsbn13(c)) { $('#scanHint').textContent = 'Ese código no es un ISBN. Busca el que empieza por 978 o 979.'; return false; }
-    if (navigator.vibrate) navigator.vibrate(80);
-    stopScan();
-    $('#dlgAdd').showModal();
-    $('#isbnInput').value = c;
-    lookupIsbn(c);
-    return true;
-  };
+  let stream, alive = true, timer;
+  scanStop = () => { alive = false; clearTimeout(timer); if (stream) stream.getTracks().forEach(t => t.stop()); video.srcObject = null; };
   try {
-    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('ean_13')) {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
-      video.srcObject = stream; await video.play();
-      const det = new BarcodeDetector({ formats: ['ean_13'] });
-      let alive = true;
-      scanStop = () => { alive = false; stream.getTracks().forEach(t => t.stop()); video.srcObject = null; };
-      const loop = async () => {
-        if (!alive) return;
-        try { const r = await det.detect(video); if (r[0] && done(r[0].rawValue)) return; } catch {}
-        setTimeout(loop, 150);
-      };
-      loop();
-    } else {
-      const hints = new Map();
-      hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13]);
-      hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-      const reader = new ZXing.BrowserMultiFormatReader(hints, 200);
-      scanStop = () => reader.reset();
-      await reader.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }, video,
-        res => { if (res) done(res.getText()); });
-    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    if (!alive) { stream.getTracks().forEach(t => t.stop()); return; }
+    video.srcObject = stream;
+    await video.play();
+    // Enfoque continuo y algo de zoom: en los iPhone Pro la cámara no enfoca de cerca,
+    // así que con zoom se puede alejar el libro y que salga nítido.
+    const track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    const adv = {};
+    if (caps.focusMode && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+    if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(2, caps.zoom.max);
+    if (Object.keys(adv).length) track.applyConstraints({ advanced: [adv] }).catch(() => {});
   } catch (err) {
     stopScan();
-    toast(err && err.name === 'NotAllowedError'
-      ? 'Sin permiso para la cámara. Actívalo en Ajustes › Safari › Cámara.'
-      : 'No se pudo abrir la cámara. Escribe el ISBN.', 4000);
+    if (err && err.name === 'NotAllowedError') toast('Sin permiso para la cámara. Actívalo en Ajustes › Safari › Cámara, o usa «Hacer foto».', 5000);
+    else toast('No se pudo abrir la cámara. Prueba «Hacer foto» o escribe el ISBN.', 4000);
     $('#dlgAdd').showModal();
+    return;
   }
+  const det = await nativeDetector;
+  const started = Date.now();
+  let n = 0;
+  const tick = async () => {
+    if (!alive) return;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (vw && vh) {
+      let code = null;
+      try {
+        if (det) {
+          const r = await det.detect(video); code = r[0] && r[0].rawValue;
+        } else {
+          // Fotograma par: franja central a resolución completa. Impar: imagen entera reducida.
+          const band = [Math.round(vw * 0.05), Math.round(vh * 0.3), Math.round(vw * 0.9), Math.round(vh * 0.4)];
+          code = zx(n % 2 === 0 ? grab(video, vw, vh, band, 1400) : grab(video, vw, vh, null, 1000));
+        }
+      } catch {}
+      n++;
+      if (code && acceptCode(code)) return;
+      if (Date.now() - started > 12000 && !hint.dataset.slow) {
+        hint.dataset.slow = 1;
+        hint.textContent = '¿No lo lee? Aleja un poco el libro para que enfoque, o pulsa «Hacer foto».';
+      }
+    }
+    timer = setTimeout(tick, 60);
+  };
+  delete hint.dataset.slow;
+  tick();
 }
 function stopScan() {
   if (scanStop) { try { scanStop(); } catch {} scanStop = null; }
   if ($('#dlgScan').open) $('#dlgScan').close();
 }
+
+// Leer el código desde una foto: la cámara de fotos enfoca y tiene mucha más resolución.
+async function decodePhoto(file) {
+  const img = await new Promise((res, rej) => {
+    const i = new Image(), u = URL.createObjectURL(file);
+    i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = rej; i.src = u;
+  });
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const det = await nativeDetector;
+  if (det) { try { const r = await det.detect(img); if (r[0]) return r[0].rawValue; } catch {} }
+  for (const max of [1600, 1000, 2400]) {
+    for (const rot of [false, true]) {
+      const code = zx(grab(img, w, h, null, max, rot));
+      if (code) return code;
+    }
+  }
+  // Por si el código ocupa poco en la foto: probamos tres franjas horizontales a más resolución.
+  for (let y = 0; y < 3; y++) {
+    const code = zx(grab(img, w, h, [0, Math.round(h * y * 0.3), w, Math.round(h * 0.4)], 2000));
+    if (code) return code;
+  }
+  return null;
+}
+$('#photoFile').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  stopScan();
+  if (!$('#dlgAdd').open) $('#dlgAdd').showModal();
+  $('#isbnMsg').textContent = 'Leyendo el código de la foto…';
+  let code = null;
+  try { code = await decodePhoto(file); } catch {}
+  if (code && /^97[89]/.test(cleanIsbn(code))) { acceptCode(code); return; }
+  $('#isbnMsg').textContent = 'No he podido leer el código en la foto. Prueba otra más cerca y bien iluminada, o escribe el número.';
+});
+
 $('#btnScan').addEventListener('click', startScan);
 $('#btnScanClose').addEventListener('click', () => { stopScan(); $('#dlgAdd').showModal(); });
+$('#btnScanPhoto').addEventListener('click', () => $('#photoFile').click());
 $('#dlgScan').addEventListener('cancel', () => stopScan());
 
 /* ---------- Copia de seguridad ---------- */
